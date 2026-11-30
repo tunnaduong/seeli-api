@@ -137,3 +137,43 @@ export async function surveyCsv() {
   }
   return lines.join('\n') + '\n';
 }
+
+/**
+ * Admin summary: per milestone, how many people could answer and did, and for each question
+ * the averages / counts. Free-text answers are listed without names.
+ */
+export async function surveySummary(now = Date.now()) {
+  const rows = await all('SELECT milestone, answers, created_at FROM survey_responses ORDER BY created_at DESC');
+  const out = { generatedAt: new Date(now).toISOString(), milestones: [] };
+  for (const m of MILESTONES) {
+    const eligible = (await one('SELECT COUNT(*) AS n FROM users WHERE created_at <= ?', now - m * DAY))?.n ?? 0;
+    const mine = rows.filter((r) => r.milestone === m).map((r) => ({ a: JSON.parse(r.answers || '{}'), at: r.created_at }));
+    const questions = QUESTIONS[m].map((q) => {
+      const base = { id: q.id, type: q.type, prompt: q.prompt };
+      const vals = mine.map((r) => r.a[q.id]).filter((v) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
+      if (q.type === 'scale') {
+        const dist = Array.from({ length: q.max - q.min + 1 }, (_, i) => ({ value: q.min + i, count: 0 }));
+        for (const v of vals) { const d = dist.find((x) => x.value === v); if (d) d.count++; }
+        const avg = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+        return { ...base, low: q.low, high: q.high, answered: vals.length, average: avg, distribution: dist };
+      }
+      if (q.type === 'choice' || q.type === 'multi') {
+        const counts = q.options.map((o) => ({
+          value: o.value, label: o.label,
+          count: vals.filter((v) => (Array.isArray(v) ? v.includes(o.value) : v === o.value)).length,
+        }));
+        return { ...base, answered: vals.length, options: counts };
+      }
+      const texts = mine.filter((r) => typeof r.a[q.id] === 'string' && r.a[q.id].trim())
+        .map((r) => ({ text: r.a[q.id], at: new Date(r.at).toISOString() }));
+      return { ...base, answered: texts.length, texts: texts.slice(0, 300) };
+    });
+    out.milestones.push({ milestone: m, eligible, responses: mine.length, questions });
+  }
+  // The question asked at every milestone, side by side.
+  out.attention = out.milestones.map((x) => {
+    const q = x.questions.find((qq) => qq.id === 'attention');
+    return { milestone: x.milestone, answered: q?.answered ?? 0, average: q?.average ?? null };
+  });
+  return out;
+}

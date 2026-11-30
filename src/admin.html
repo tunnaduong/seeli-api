@@ -23,7 +23,7 @@ nav { display: flex; gap: 4px; flex: 1; }
 nav button { border: 0; background: none; padding: 8px 14px; border-radius: 10px; cursor: pointer; color: var(--muted); font-weight: 500; }
 nav button.active { background: var(--card); color: var(--ink); }
 nav .badge { background: var(--red); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; margin-left: 6px; }
-.btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; white-space: nowrap; color: var(--ink); text-decoration: none; }
 .btn:hover { background: var(--card); }
 .btn.primary { background: var(--green); border-color: var(--green); color: #fff; }
 .btn.danger { color: var(--red); }
@@ -71,6 +71,19 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
 .scroll { overflow-x: auto; }
+.qcard { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; }
+.qcard h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.qcard .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.opt { display: grid; grid-template-columns: minmax(120px, 2fr) 3fr 44px; gap: 10px; align-items: center; font-size: 13px; padding: 3px 0; }
+.opt .bar { margin: 0; }
+.opt .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.avg { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.texts { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.texts li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; white-space: pre-wrap; }
+.texts li:last-child { border-bottom: 0; }
+.texts .muted { font-size: 11px; display: block; margin-top: 2px; }
+.compare { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 700px) { .opt { grid-template-columns: 1fr 70px 36px; } }
 @media (max-width: 700px) {
   header .wrap { gap: 10px; }
   .brand small { display: none; }
@@ -98,6 +111,7 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
         <button data-tab="overview" class="active">Tổng quan</button>
         <button data-tab="users">Người dùng</button>
         <button data-tab="reports">Báo cáo<span class="badge" id="reportBadge" hidden></span></button>
+        <button data-tab="survey">Khảo sát</button>
       </nav>
       <button class="btn" id="logout">Đăng xuất</button>
     </div>
@@ -119,7 +133,7 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
       </div>
       <h2>Thao tác gần đây</h2>
       <div class="panel"><ul class="log" id="log"></ul></div>
-      <div class="note">Trang này chỉ hiện tài khoản, báo cáo và số liệu. Ảnh, lời ghi chú, địa điểm, bình luận và ghi chú riêng của người dùng không bao giờ hiện ở đây.</div>
+      <div class="note">Trang này chỉ hiện tài khoản, báo cáo và số liệu. Ảnh, lời ghi chú, địa điểm, bình luận và ghi chú riêng của người dùng không bao giờ hiện ở đây. Câu trả lời khảo sát hiện ở tab Khảo sát, không kèm tên người trả lời.</div>
     </section>
 
     <section id="tab-users" hidden>
@@ -155,6 +169,25 @@ td.num { font-variant-numeric: tabular-nums; text-align: right; }
           <tbody id="reports"></tbody>
         </table>
       </div>
+    </section>
+
+    <section id="tab-survey" hidden>
+      <h1>Khảo sát ngày 3 / 14 / 30</h1>
+      <div class="toolbar">
+        <div class="seg" id="surveyFilter">
+          <button data-m="3" class="active">Ngày 3</button>
+          <button data-m="14">Ngày 14</button>
+          <button data-m="30">Ngày 30</button>
+        </div>
+        <span style="flex:1"></span>
+        <a class="btn" href="/v1/admin/survey.csv" download>Tải CSV (theo từng người)</a>
+      </div>
+      <div class="grid" id="surveyStats"></div>
+      <h2>Câu hỏi chung qua các mốc — “có chú ý đến xung quanh nhiều hơn không?” (1–5)</h2>
+      <div class="compare" id="surveyCompare"></div>
+      <h2 id="surveyTitle">Câu trả lời</h2>
+      <div id="surveyQuestions"></div>
+      <div class="note">Câu trả lời tự do hiện không kèm tên. File CSV có mã và @tên người dùng để so sánh từng người qua các mốc.</div>
     </section>
   </main>
 </div>
@@ -207,8 +240,8 @@ $('#logout').addEventListener('click', async () => { await api('/logout', { meth
 
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
-  for (const t of ['overview', 'users', 'reports']) $('#tab-' + t).hidden = t !== b.dataset.tab;
-  ({ overview: loadOverview, users: loadUsers, reports: loadReports })[b.dataset.tab]();
+  for (const t of ['overview', 'users', 'reports', 'survey']) $('#tab-' + t).hidden = t !== b.dataset.tab;
+  ({ overview: loadOverview, users: loadUsers, reports: loadReports, survey: loadSurvey })[b.dataset.tab]();
 }));
 
 // ---------- Overview ----------
@@ -350,6 +383,57 @@ $('#reports').addEventListener('click', async (e) => {
     loadReports();
   } catch (err) { if (err.message !== 'unauthorized') toast('Lỗi: ' + err.message); }
 });
+
+// ---------- Survey ----------
+let surveyMilestone = 3;
+let surveyData = null;
+document.querySelectorAll('#surveyFilter button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#surveyFilter button').forEach((x) => x.classList.toggle('active', x === b));
+  surveyMilestone = Number(b.dataset.m); renderSurvey();
+}));
+
+async function loadSurvey() {
+  surveyData = await api('/survey');
+  renderSurvey();
+}
+
+const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
+const fmtAvg = (v) => (v == null ? '—' : v.toFixed(2));
+
+function bars(items, total) {
+  return items.map((o) => `<div class="opt"><span>${esc(o.label)}</span>
+    <div class="bar"><div style="width:${pct(o.count, total)}%"></div></div><span class="n">${esc(o.count)}</span></div>`).join('');
+}
+
+function renderSurvey() {
+  if (!surveyData) return;
+  $('#surveyCompare').innerHTML = surveyData.attention.map((a) => `
+    <div class="stat"><div class="l">Ngày ${esc(a.milestone)}</div><div class="v">${fmtAvg(a.average)}</div>
+      <div class="bar"><div style="width:${a.average ? pct(a.average - 1, 4) : 0}%"></div></div>
+      <div class="l">${esc(a.answered)} câu trả lời</div></div>`).join('');
+  const m = surveyData.milestones.find((x) => x.milestone === surveyMilestone);
+  if (!m) return;
+  $('#surveyStats').innerHTML = [
+    ['Đã trả lời', m.responses], ['Đủ ' + m.milestone + ' ngày dùng app', m.eligible], ['Tỉ lệ trả lời', pct(m.responses, m.eligible) + '%'],
+  ].map(([l, v]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join('');
+  $('#surveyTitle').textContent = `Câu trả lời ngày ${m.milestone}`;
+  if (!m.responses) { $('#surveyQuestions').innerHTML = '<div class="panel empty">Chưa có ai trả lời khảo sát này.</div>'; return; }
+  $('#surveyQuestions').innerHTML = m.questions.map((q, i) => {
+    const head = `<h3>${i + 1}. ${esc(q.prompt)}</h3>`;
+    if (q.type === 'scale') {
+      return `<div class="qcard">${head}<div class="meta">Thang 1 (${esc(q.low)}) → 5 (${esc(q.high)}) · ${esc(q.answered)} câu trả lời</div>
+        <div class="avg">${fmtAvg(q.average)} <span class="muted small">trung bình</span></div>
+        ${bars(q.distribution.map((d) => ({ label: String(d.value), count: d.count })), q.answered)}</div>`;
+    }
+    if (q.type === 'choice' || q.type === 'multi') {
+      return `<div class="qcard">${head}<div class="meta">${q.type === 'multi' ? 'Chọn nhiều' : 'Chọn một'} · ${esc(q.answered)} người trả lời</div>
+        ${bars(q.options, q.answered)}</div>`;
+    }
+    return `<div class="qcard">${head}<div class="meta">Trả lời tự do · ${esc(q.answered)} câu trả lời</div>
+      ${q.texts.length ? `<ul class="texts">${q.texts.map((t) => `<li>${esc(t.text)}<span class="muted">${fmtDate(t.at)}</span></li>`).join('')}</ul>`
+        : '<div class="muted small">Chưa có câu trả lời.</div>'}</div>`;
+  }).join('');
+}
 
 api('/session').then((s) => (s.ok ? showApp() : showLogin())).catch(() => showLogin());
 </script>
