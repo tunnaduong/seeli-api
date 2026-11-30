@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS friendships (
   memo TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, added_by TEXT,
   close INTEGER NOT NULL DEFAULT 0,
+  muted INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, friend_id)
 );
 CREATE TABLE IF NOT EXISTS blocks (
@@ -41,7 +42,9 @@ CREATE TABLE IF NOT EXISTS moments (
   created_at INTEGER NOT NULL,
   reveal_at INTEGER NOT NULL,
   reunited_at INTEGER,
-  reflection TEXT
+  reflection TEXT,
+  future_note TEXT,
+  live_path TEXT
 );
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY,
@@ -102,3 +105,11 @@ CREATE TABLE IF NOT EXISTS friend_requests (
   PRIMARY KEY (from_id, to_id)
 );
 CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_id, created_at);
+
+CREATE TABLE IF NOT EXISTS survey_responses (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  milestone INTEGER NOT NULL,
+  answers TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, milestone)
+);

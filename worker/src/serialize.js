@@ -22,6 +22,12 @@ export function photoUrl(m, baseUrl) {
   return `${baseUrl}/v1/photos/${m.id}?exp=${exp}&sig=${photoSignature(m.id, exp)}`;
 }
 
+/** The short video of a Live Photo, on the same signed URL as the photo. */
+export const liveUrl = (m, baseUrl) => {
+  const url = m.live_path ? photoUrl(m, baseUrl) : null;
+  return url ? `${url}&live=1` : null;
+};
+
 /** Older apps only know onlyMe / circle: anything shared with friends reads as circle to them. */
 const legacyAudience = (a) => (a === 'onlyMe' ? 'onlyMe' : 'circle');
 
@@ -46,8 +52,11 @@ export const myMoment = (m, baseUrl) => ({
   revealAt: iso(m.reveal_at),
   reunitedAt: iso(m.reunited_at),
   reflection: m.reflection,
+  futureNote: m.future_note ?? null,
   commentCount: m.comment_count ?? 0,
   photoUrl: photoUrl(m, baseUrl),
+  hasLive: !!m.live_path,
+  liveUrl: liveUrl(m, baseUrl),
 });
 
 /**
@@ -58,6 +67,9 @@ export const feedMoment = (m) => ({
   id: m.id,
   author: { id: m.user_id, name: m.author_name, handle: m.author_handle },
   note: m.note,
+  // Who the author shared it with: circle | closeFriends | selected.
+  shareAudience: m.audience,
+  hasLive: !!m.live_path,
   createdAt: iso(m.created_at),
   revealed: m.reveal_at <= Date.now(),
   photoUrl: null,

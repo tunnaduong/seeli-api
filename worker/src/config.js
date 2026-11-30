@@ -31,6 +31,12 @@ export function loadEnv(env, ctx) {
     pushRelaySecret: env.PUSH_RELAY_SECRET || '',
     googleClientIds: list(env.GOOGLE_CLIENT_IDS),
     authRateLimit: Number(env.AUTH_RATE_LIMIT || 10),
+    // Experiment: posts per day (Vietnam calendar day). DAILY_LIMIT=false turns it off.
+    dailyLimitOn: (env.DAILY_LIMIT ?? 'true') !== 'false',
+    dailyLimitShared: Number(env.DAILY_LIMIT_SHARED || 5),
+    dailyLimitPrivate: Number(env.DAILY_LIMIT_PRIVATE || 10),
+    donateUrl: env.DONATE_URL || 'https://ko-fi.com/tunnaduong',
+    maxLiveBytes: Number(env.MAX_LIVE_MB || 12) * 1024 * 1024,
     adminPassword: env.ADMIN_PASSWORD || '',
     adminSessionHours: 12,
     publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),

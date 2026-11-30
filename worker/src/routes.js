@@ -114,7 +114,7 @@ async function canSee(userId, m) {
   return false;
 }
 
-/** People who can see a moment (for push), excluding the owner. */
+/** People to tell about a moment (push): who can see it, minus the owner and friends who muted them. */
 async function audienceOf(m) {
   if (m.audience === 'onlyMe') return [];
   const extra = m.audience === 'closeFriends' ? 'AND f.close = 1'
@@ -123,7 +123,7 @@ async function audienceOf(m) {
   return (await all(
     `SELECT f.friend_id AS id FROM friendships f
       WHERE f.user_id = ? ${extra}
-        AND EXISTS (SELECT 1 FROM friendships r WHERE r.user_id = f.friend_id AND r.friend_id = f.user_id)
+        AND EXISTS (SELECT 1 FROM friendships r WHERE r.user_id = f.friend_id AND r.friend_id = f.user_id AND r.muted = 0)
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = f.friend_id AND b.blocked_id = f.user_id)
                                                   OR (b.user_id = f.user_id AND b.blocked_id = f.friend_id))`,
     ...(m.audience === 'selected' ? [m.user_id, m.id] : [m.user_id]),
@@ -306,11 +306,13 @@ api.get('/photos/:id', async (c) => {
   const m = await one('SELECT * FROM moments WHERE id = ?', id);
   // A one-time view is allowed before the reveal date: friends see it now, once.
   if (!m || (!once && m.reveal_at > Date.now())) return bad(c, 'not_found', 404);
-  const obj = await bindings.PHOTOS.get(m.photo_path);
+  const live = c.req.query('live') === '1';
+  if (live && !m.live_path) return bad(c, 'not_found', 404);
+  const obj = await bindings.PHOTOS.get(live ? m.live_path : m.photo_path);
   if (!obj) return bad(c, 'not_found', 404);
   return new Response(obj.body, {
     headers: {
-      'content-type': 'image/jpeg',
+      'content-type': live ? 'video/quicktime' : 'image/jpeg',
       'content-length': String(obj.size),
       'cache-control': once ? 'no-store' : 'private, max-age=3600',
     },
@@ -474,21 +476,25 @@ priv.delete('/friend-requests/:id', async (c) => {
 });
 
 priv.get('/friends', async (c) => c.json((await all(
-  `SELECT u.id, u.name, u.handle, u.bio, f.memo, f.close, f.created_at
+  `SELECT u.id, u.name, u.handle, u.bio, f.memo, f.close, f.muted, f.created_at
      FROM friendships f JOIN users u ON u.id = f.friend_id
     WHERE f.user_id = ? ORDER BY f.created_at DESC`,
   c.get('user').id,
 )).map(friendRow)));
 
-/** Body: { memo?, close? } — close marks a close friend (for the "Close friends" audience). */
+/**
+ * Body: { memo?, close?, muted? } — close marks a close friend (for the "Close friends" audience);
+ * muted stops push notifications about this friend's new moments.
+ */
 priv.patch('/friends/:id', async (c) => {
   const meId = c.get('user').id;
   const b = await body(c);
   const f = await one('SELECT * FROM friendships WHERE user_id = ? AND friend_id = ?', meId, c.req.param('id'));
   if (!f) return bad(c, 'not_found', 404);
-  await run('UPDATE friendships SET memo = ?, close = ? WHERE user_id = ? AND friend_id = ?',
+  await run('UPDATE friendships SET memo = ?, close = ?, muted = ? WHERE user_id = ? AND friend_id = ?',
     b.memo !== undefined ? str(b.memo, 500) : f.memo,
     b.close !== undefined ? (b.close ? 1 : 0) : f.close,
+    b.muted !== undefined ? (b.muted ? 1 : 0) : f.muted,
     meId, f.friend_id);
   return c.json(await friendJson(meId, f.friend_id));
 });
@@ -545,6 +551,28 @@ priv.post('/reports', async (c) => {
 
 // ---------- Moments ----------
 
+const VN_OFFSET = 7 * 3_600_000;
+
+/** Today's posting limits (Vietnam calendar day) and how many posts each group already used. */
+async function dailyLimits(userId, now = Date.now()) {
+  const dayStart = Math.floor((now + VN_OFFSET) / DAY) * DAY - VN_OFFSET;
+  const row = await one(
+    `SELECT SUM(CASE WHEN audience = 'onlyMe' THEN 0 ELSE 1 END) AS shared,
+            SUM(CASE WHEN audience = 'onlyMe' THEN 1 ELSE 0 END) AS private
+       FROM moments WHERE user_id = ? AND created_at >= ?`,
+    userId, dayStart,
+  );
+  return {
+    enabled: config.dailyLimitOn,
+    resetsAt: iso(dayStart + DAY),
+    donateUrl: config.donateUrl,
+    shared: { limit: config.dailyLimitShared, used: row?.shared ?? 0 },
+    private: { limit: config.dailyLimitPrivate, used: row?.private ?? 0 },
+  };
+}
+
+priv.get('/limits', async (c) => c.json(await dailyLimits(c.get('user').id)));
+
 /** My moments, with comment counts and who each one is shared with. */
 priv.get('/moments', async (c) => {
   const id = c.get('user').id;
@@ -572,7 +600,9 @@ const momentWithExtras = async (id) => one(
 
 priv.post('/moments', async (c) => {
   const user = c.get('user');
-  if (Number(c.req.header('content-length') || 0) > config.maxPhotoBytes + 64 * 1024) return bad(c, 'photo_too_large', 413);
+  if (Number(c.req.header('content-length') || 0) > config.maxPhotoBytes + config.maxLiveBytes + 64 * 1024) {
+    return bad(c, 'photo_too_large', 413);
+  }
   let form;
   try {
     form = await c.req.formData();
@@ -592,15 +622,36 @@ priv.post('/moments', async (c) => {
   let audience = AUDIENCES.has(field('audience')) ? field('audience') : 'onlyMe';
   const recipients = audience === 'selected' ? await validRecipients(user.id, field('recipients')) : [];
   if (audience === 'selected' && !recipients.length) return bad(c, 'recipients_required');
+
+  // Experiment: a few posts a day.
+  const limits = await dailyLimits(user.id);
+  const group = audience === 'onlyMe' ? limits.private : limits.shared;
+  if (limits.enabled && group.used >= group.limit) {
+    return c.json({
+      error: 'daily_limit', limit: group.limit, shared: audience !== 'onlyMe', donateUrl: limits.donateUrl,
+    }, 429);
+  }
+
+  // Live Photo: the short video next to the still (optional).
+  const liveFile = form.get('live');
+  let live = null;
+  if (liveFile && typeof liveFile !== 'string') {
+    if (liveFile.size > config.maxLiveBytes) return bad(c, 'live_too_large', 413);
+    live = new Uint8Array(await liveFile.arrayBuffer());
+  }
+
   const id = newId();
   const key = `${user.id}/${id}.jpg`;
   await bindings.PHOTOS.put(key, photo, { httpMetadata: { contentType: 'image/jpeg' } });
+  const liveKey = live ? `${user.id}/${id}.mov` : null;
+  if (live) await bindings.PHOTOS.put(liveKey, live, { httpMetadata: { contentType: 'video/quicktime' } });
 
   await run(
-    `INSERT INTO moments (id, user_id, note, place_name, audience, photo_path, created_at, reveal_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO moments (id, user_id, note, place_name, audience, photo_path, created_at, reveal_at, future_note, live_path)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, user.id, str(field('note'), 80), str(field('placeName'), 120) || null, audience, key,
     createdAt, Math.round(revealTime(createdAt, field('demo') === 'true')),
+    str(field('futureNote'), 500) || null, liveKey,
   );
   if (recipients.length) await setRecipients(id, recipients);
   const m = await momentWithExtras(id);
@@ -616,7 +667,7 @@ priv.post('/moments/:id/reunite', async (c) => {
   return c.json(myMoment(await momentWithExtras(m.id), baseUrl(c)));
 });
 
-/** Body: { reflection?, audience?, recipients? }. */
+/** Body: { reflection?, futureNote?, audience?, recipients? }. */
 priv.patch('/moments/:id', async (c) => {
   const user = c.get('user');
   const m = await ownMoment(c);
@@ -624,6 +675,9 @@ priv.patch('/moments/:id', async (c) => {
   const b = await body(c);
   if (b.reflection !== undefined) {
     await run('UPDATE moments SET reflection = ? WHERE id = ?', str(b.reflection, 500) || null, m.id);
+  }
+  if (b.futureNote !== undefined) {
+    await run('UPDATE moments SET future_note = ? WHERE id = ?', str(b.futureNote, 500) || null, m.id);
   }
   if (AUDIENCES.has(b.audience)) {
     const before = new Set(await audienceOf(m));
@@ -650,6 +704,7 @@ priv.delete('/moments/:id', async (c) => {
   if (!m) return bad(c, 'not_found', 404);
   await run('DELETE FROM moments WHERE id = ?', m.id);
   await bindings.PHOTOS.delete(m.photo_path).catch(() => {});
+  if (m.live_path) await bindings.PHOTOS.delete(m.live_path).catch(() => {});
   return c.json({ ok: true });
 });
 
@@ -714,8 +769,10 @@ priv.post('/moments/:id/view', async (c) => {
   }
   if (!seen) await run('INSERT OR IGNORE INTO photo_views (moment_id, viewer_id, opened_at) VALUES (?, ?, ?)', m.id, meId, now);
   const exp = Math.floor(now / 1000) + ONCE_URL_TTL_SEC;
+  const url = `${baseUrl(c)}/v1/photos/${m.id}?exp=${exp}&once=1&sig=${oncePhotoSignature(m.id, exp)}`;
   return c.json({
-    photoUrl: `${baseUrl(c)}/v1/photos/${m.id}?exp=${exp}&once=1&sig=${oncePhotoSignature(m.id, exp)}`,
+    photoUrl: url,
+    liveUrl: m.live_path ? `${url}&live=1` : null,
     viewedAt: iso(seen?.opened_at ?? now),
   });
 });
@@ -1037,12 +1094,15 @@ const UNFRIEND = 'DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) 
 const unfriendParams = (a, b) => [a, b, b, a];
 
 function friendRow(r) {
-  return { id: r.id, name: r.name, handle: r.handle, bio: r.bio, memo: r.memo, close: !!r.close, connectedAt: iso(r.created_at) };
+  return {
+    id: r.id, name: r.name, handle: r.handle, bio: r.bio, memo: r.memo, close: !!r.close,
+    muted: !!r.muted, connectedAt: iso(r.created_at),
+  };
 }
 
 async function friendJson(meId, friendId) {
   return friendRow(await one(
-    `SELECT u.id, u.name, u.handle, u.bio, f.memo, f.close, f.created_at
+    `SELECT u.id, u.name, u.handle, u.bio, f.memo, f.close, f.muted, f.created_at
        FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? AND f.friend_id = ?`,
     meId, friendId,
   ));
