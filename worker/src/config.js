@@ -44,6 +44,11 @@ export function loadEnv(env, ctx) {
     newUserNotifyTo: (env.NEW_USER_NOTIFY_EMAIL || '').trim(),
     // Sender for that alert; the domain must be onboarded in Cloudflare Email Sending.
     notifyFrom: (env.NOTIFY_FROM_EMAIL || 'noreply@seeli.cam').trim(),
+    // OpenAI Pixel Conversions API (empty pixel ID or API key = off).
+    openaiPixelId: (env.OPENAI_PIXEL_ID || '').trim(),
+    openaiPixelApiKey: (env.OPENAI_PIXEL_API_KEY || '').trim(),
+    openaiPixelValidateOnly: env.OPENAI_PIXEL_VALIDATE_ONLY === 'true',
+    openaiPixelEndpoint: (env.OPENAI_PIXEL_ENDPOINT || 'https://bzr.openai.com/v1/events').replace(/\/$/, ''),
   });
 }
 

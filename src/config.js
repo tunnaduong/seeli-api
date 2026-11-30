@@ -47,4 +47,9 @@ export const config = {
   pushRelaySecret: process.env.PUSH_RELAY_SECRET || '',
   // Public base URL used in photo links (e.g. https://seeli-api.example.com).
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
+  // OpenAI Pixel Conversions API (empty pixel ID or API key = off).
+  openaiPixelId: (process.env.OPENAI_PIXEL_ID || '').trim(),
+  openaiPixelApiKey: (process.env.OPENAI_PIXEL_API_KEY || '').trim(),
+  openaiPixelValidateOnly: process.env.OPENAI_PIXEL_VALIDATE_ONLY === 'true',
+  openaiPixelEndpoint: (process.env.OPENAI_PIXEL_ENDPOINT || 'https://bzr.openai.com/v1/events').replace(/\/$/, ''),
 };

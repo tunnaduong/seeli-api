@@ -128,7 +128,7 @@ cd worker && npm install && npx wrangler deploy
 ```
 
 Secrets (`npx wrangler secret put NAME`): `JWT_SECRET`, `ADMIN_PASSWORD`, `APPLE_KEY_ID`, `APPLE_KEY`
-(.p8 contents), `GOOGLE_CLIENT_IDS`, `FCM_SERVICE_ACCOUNT` (JSON contents), `PUSH_RELAY_SECRET`.
+(.p8 contents), `GOOGLE_CLIENT_IDS`, `FCM_SERVICE_ACCOUNT` (JSON contents), `PUSH_RELAY_SECRET`, `OPENAI_PIXEL_API_KEY`.
 Local dev: `npm run dev` in `worker/` with a `.dev.vars` file.
 
 Workers cannot open HTTP/2 connections to APNs, so the Node server in `src/` keeps running on the

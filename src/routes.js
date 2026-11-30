@@ -11,6 +11,7 @@ import { me, publicUser, myMoment, feedMoment, iso } from './serialize.js';
 import { verifyIdToken, TokenError } from './oidc.js';
 import { appleConfigured, exchangeCode, revokeToken } from './apple.js';
 import { pushToUsers } from './apns.js';
+import { trackAppInstalled, clientPlatform } from './openai-pixel.js';
 
 /** Profile JSON including which sign-in providers are linked. */
 const meOf = (u) => me(u, all('SELECT provider FROM identities WHERE user_id = ? ORDER BY provider', u.id).map((r) => r.provider));
@@ -100,6 +101,12 @@ export default async function routes(app) {
       user.id, user.name, user.handle, user.email, user.password_hash, user.bio,
       user.invite_code, user.token_version, user.created_at,
     );
+    trackAppInstalled(user, {
+      platform: clientPlatform(req),
+      ip: req.ip,
+      userAgent: String(req.headers['user-agent'] || ''),
+      log: req.log,
+    });
     return reply.code(201).send({ token: issueToken(user), user: meOf(user) });
   });
 
@@ -154,6 +161,12 @@ export default async function routes(app) {
         user.id, user.name, user.handle, user.email, user.password_hash, user.bio,
         user.invite_code, user.token_version, user.created_at,
       );
+      trackAppInstalled(user, {
+        platform: clientPlatform(req),
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || ''),
+        log: req.log,
+      });
       isNew = true;
     }
     if (!linked) {

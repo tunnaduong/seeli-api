@@ -21,10 +21,12 @@
     "APPLE_TEAM_ID": "62H5L8QDTS",
     "PUSH_RELAY_URL": "https://push.seeli.cam",
     "NEW_USER_NOTIFY_EMAIL": "tunnaduong@gmail.com",
-    "NOTIFY_FROM_EMAIL": "noreply@seeli.cam"
+    "NOTIFY_FROM_EMAIL": "noreply@seeli.cam",
+    "OPENAI_PIXEL_ID": "7tqcMEtmC7nckP2Z7PPime",
+    "OPENAI_PIXEL_VALIDATE_ONLY": "false"
   },
   // Secrets (wrangler secret put): JWT_SECRET, ADMIN_PASSWORD, APPLE_KEY_ID, APPLE_KEY,
-  // GOOGLE_CLIENT_IDS, FCM_SERVICE_ACCOUNT, PUSH_RELAY_SECRET.
+  // GOOGLE_CLIENT_IDS, FCM_SERVICE_ACCOUNT, PUSH_RELAY_SECRET, OPENAI_PIXEL_API_KEY.
   "d1_databases": [
     { "binding": "DB", "database_name": "seeli", "database_id": "66369c06-4156-46bb-9632-146e9bde4410" }
   ],

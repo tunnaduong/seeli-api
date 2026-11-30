@@ -10,6 +10,7 @@ import { verifyIdToken, TokenError } from './oidc.js';
 import { appleConfigured, exchangeCode, revokeToken } from './apple.js';
 import { pushToUsers } from './push.js';
 import { notifyNewUser, clientPlatform } from './notify.js';
+import { trackAppInstalled } from './openai-pixel.js';
 
 /** Profile JSON including which sign-in providers are linked. */
 const meOf = async (u) =>
@@ -229,7 +230,9 @@ api.post('/auth/signup', async (c) => {
     bio: '', invite_code: await uniqueInviteCode(), token_version: 0, created_at: Date.now(),
   };
   await insertUser(user);
-  notifyNewUser(user, 'email', clientPlatform(c.req));
+  const platform = clientPlatform(c.req);
+  notifyNewUser(user, 'email', platform);
+  trackAppInstalled(user, { platform, ip: clientIp(c), userAgent: c.req.header('user-agent') || '' });
   return c.json({ token: issueToken(user), user: await meOf(user) }, 201);
 });
 
@@ -280,7 +283,9 @@ api.post('/auth/:provider{apple|google}', async (c) => {
       bio: '', invite_code: await uniqueInviteCode(), token_version: 0, created_at: Date.now(),
     };
     await insertUser(user);
-    notifyNewUser(user, provider, clientPlatform(c.req));
+    const platform = clientPlatform(c.req);
+    notifyNewUser(user, provider, platform);
+    trackAppInstalled(user, { platform, ip: clientIp(c), userAgent: c.req.header('user-agent') || '' });
     isNew = true;
   }
   if (!linked) {
