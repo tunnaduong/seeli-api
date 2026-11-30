@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
 import { loadEnv } from './config.js';
 import { api } from './routes.js';
+import { survey } from './survey.js';
 import { admin } from './admin.js';
 import { runBackup } from './backup.js';
 
 const app = new Hono();
 app.route('/', admin);
+app.route('/v1/survey', survey);
 app.route('/v1', api);
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((err, c) => {

@@ -4,6 +4,7 @@ import { one, all, run } from './db.js';
 import { issueAdminToken, readAdminToken, checkAdminPassword } from './auth.js';
 import { deleteUserCompletely, body, clientIp } from './routes.js';
 import { iso } from './serialize.js';
+import { surveyCsv } from './survey.js';
 import pageHtml from '../../src/admin.html';
 
 const COOKIE = 'seeli_admin';
@@ -204,6 +205,18 @@ adm.post('/reports/:id', async (c) => {
   if (!r.changes) return c.json({ error: 'not_found' }, 404);
   await log(c, `report_${status}`, c.req.param('id').slice(0, 8));
   return c.json({ ok: true });
+});
+
+// Survey answers as CSV (one row per user and milestone), for the day 3 / 14 / 30 experiment.
+adm.get('/survey.csv', async (c) => {
+  await log(c, 'survey_export');
+  return new Response(await surveyCsv(), {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="seeli-survey.csv"',
+      'Cache-Control': 'no-store',
+    },
+  });
 });
 
 admin.route('/v1/admin', adm);
