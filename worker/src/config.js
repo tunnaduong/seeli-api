@@ -40,6 +40,8 @@ export function loadEnv(env, ctx) {
     adminPassword: env.ADMIN_PASSWORD || '',
     adminSessionHours: 12,
     publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
+    // Photos are served from here (same Worker, own hostname, edge-cached). Empty = publicUrl.
+    cdnUrl: (env.CDN_URL || '').replace(/\/$/, ''),
     // Email alert to the owner when someone creates an account (empty = off).
     newUserNotifyTo: (env.NEW_USER_NOTIFY_EMAIL || '').trim(),
     // Sender for that alert; the domain must be onboarded in Cloudflare Email Sending.

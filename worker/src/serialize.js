@@ -18,7 +18,10 @@ export const me = (u, providers = []) => ({
 /** A photo URL exists only once the reveal date has passed. */
 export function photoUrl(m, baseUrl) {
   if (m.reveal_at > Date.now()) return null;
-  const exp = Math.floor(Date.now() / 1000) + config.photoUrlTtlSec;
+  // Rounded to the hour, so the URL stays the same for a while and caches (edge, phone) can reuse it.
+  // Valid for 1 to 2 hours.
+  const ttl = config.photoUrlTtlSec;
+  const exp = (Math.floor(Date.now() / 1000 / ttl) + 2) * ttl;
   return `${baseUrl}/v1/photos/${m.id}?exp=${exp}&sig=${photoSignature(m.id, exp)}`;
 }
 

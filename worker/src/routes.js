@@ -68,7 +68,8 @@ function limited(ip, max = config.authRateLimit, windowMs = 60_000) {
   return list.length > max;
 }
 
-const baseUrl = (c) => config.publicUrl || new URL(c.req.url).origin;
+/** Base of the signed photo URLs (the CDN hostname when set). */
+const baseUrl = (c) => config.cdnUrl || config.publicUrl || new URL(c.req.url).origin;
 
 const isBlockedEitherWay = async (a, b) =>
   !!(await one('SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', a, b, b, a));
@@ -308,21 +309,42 @@ api.get('/photos/:id', async (c) => {
   const id = c.req.param('id');
   const valid = once ? checkOncePhotoSignature(id, exp, sig) : checkPhotoSignature(id, exp, sig);
   if (!exp || Number(exp) < Date.now() / 1000 || !valid) return bad(c, 'forbidden', 403);
+  const live = c.req.query('live') === '1';
+  // Revealed photos are kept at the edge, keyed without the signature: only a valid signed URL reaches
+  // this point, and a photo past its reveal date stays revealed. One-time views are never cached.
+  const cacheKey = once ? null : photoCacheKey(c, id, live);
+  if (cacheKey) {
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return withClientCache(hit);
+  }
   const m = await one('SELECT * FROM moments WHERE id = ?', id);
   // A one-time view is allowed before the reveal date: friends see it now, once.
   if (!m || (!once && m.reveal_at > Date.now())) return bad(c, 'not_found', 404);
-  const live = c.req.query('live') === '1';
   if (live && !m.live_path) return bad(c, 'not_found', 404);
   const obj = await bindings.PHOTOS.get(live ? m.live_path : m.photo_path);
   if (!obj) return bad(c, 'not_found', 404);
-  return new Response(obj.body, {
+  const res = new Response(obj.body, {
     headers: {
       'content-type': live ? 'video/quicktime' : 'image/jpeg',
       'content-length': String(obj.size),
-      'cache-control': once ? 'no-store' : 'private, max-age=3600',
+      // Short at the edge: a deleted photo must not linger long in other data centers.
+      'cache-control': once ? 'no-store' : `public, max-age=${PHOTO_EDGE_TTL}`,
     },
   });
+  if (!cacheKey) return res;
+  background(caches.default.put(cacheKey, res.clone()));
+  return withClientCache(res);
 });
+
+const PHOTO_EDGE_TTL = 2 * 60 * 60;
+/** One key per photo whichever hostname served it, so a delete can find it. */
+const photoCacheKey = (c, id, live) => new Request(`${baseUrl(c)}/__photo/${id}${live ? '.mov' : '.jpg'}`);
+/** What the phone sees: private to it, for as long as a signed URL lives. */
+function withClientCache(res) {
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', 'private, max-age=3600');
+  return out;
+}
 
 // Everything below needs a signed-in user.
 const priv = new Hono();
@@ -710,6 +732,8 @@ priv.delete('/moments/:id', async (c) => {
   await run('DELETE FROM moments WHERE id = ?', m.id);
   await bindings.PHOTOS.delete(m.photo_path).catch(() => {});
   if (m.live_path) await bindings.PHOTOS.delete(m.live_path).catch(() => {});
+  // Edge copies (this data center; others expire within PHOTO_EDGE_TTL).
+  await Promise.all([false, true].map((live) => caches.default.delete(photoCacheKey(c, m.id, live)).catch(() => {})));
   return c.json({ ok: true });
 });
 
